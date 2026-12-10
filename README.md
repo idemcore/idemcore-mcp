@@ -5,7 +5,7 @@ Give any MCP-capable assistant or agent (Claude Desktop, Claude Code, Cursor, VS
 1. **Chat with a receipt.** Call an open model running on Idemcore and get back the answer together with a signed receipt that records which model, weights, inputs and settings produced it.
 2. **Verify a receipt.** Check any Idemcore receipt locally, with no network access and no account.
 
-Status: 0.1.5. Published as `@idemcore/mcp` and listed in the MCP Registry as `net.idemcore/mcp`. Verifies receipt formats r1 and r2.
+Status: 0.1.6. Published as `@idemcore/mcp` and listed in the MCP Registry as `net.idemcore/mcp`. Verifies receipt formats r1 and r2.
 
 Install guide: https://idemcore.net/integrations/mcp
 
@@ -17,7 +17,7 @@ Install guide: https://idemcore.net/integrations/mcp
 | `idemcore_verify_receipt` | none | **L1**: format and Ed25519 signature against trusted Idemcore keys. **L2**: recomputes the SHA-256 `chain_digest` from a public token log (`log_text` or `log_path`; one `pi j h hc` line per position plus an `ALL` line) and checks the position count. Format v2 logs are checked with the open verifier `idemcore-verify` 0.4.0 or later. **Disclosure**: checks a prompt, output token ids or the displayed answer text against the receipt's hashes (salt needed for `hash_only`). |
 | `idemcore_get_receipt` | API key | Fetches a stored receipt (optionally with its per-token log) and verifies it. |
 | `idemcore_export_audit` | API key | Exports receipts and audit events for a time range, saves the bundle locally and checks the event hash chain and the signed daily Merkle roots. |
-| `idemcore_verify_audit` | none | Checks a saved audit bundle offline. |
+| `idemcore_verify_audit` | none | Checks a saved audit bundle offline (file name inside `IDEMCORE_AUDIT_DIR`). |
 | `idemcore_trusted_keys` | optional | Lists the public keys used for signature checks and where each came from. |
 
 Verdicts: `VERIFIED` (all requested checks passed), `FAILED` (a signature, hash or chain does not match: the receipt or data was altered), `UNVERIFIED` (the signing key is not trusted or no key set could be loaded).
@@ -33,6 +33,7 @@ Verdicts: `VERIFIED` (all requested checks passed), `FAILED` (a signature, hash 
 | `IDEMCORE_DEFAULT_KEYS` | `on` | The Idemcore production public key (`ed25519:2fab59995ac55e4f`, public half only) is bundled in `src/default-keys.ts` and trusted by default. Set `off` to trust only your file / `IDEMCORE_KEYS_URL`. |
 | `IDEMCORE_KEYS_URL` | `<base>/v1/keys` | Where to fetch the issuer's published keys. Set to `off` to disable. |
 | `IDEMCORE_EXPORT_DIR` | `./idemcore-exports` | Where audit exports are saved. |
+| `IDEMCORE_AUDIT_DIR` | `IDEMCORE_EXPORT_DIR` (`./idemcore-exports`) | The only directory `idemcore_verify_audit` (`path`) and `idemcore_verify_receipt` (`log_path`) read files from. Pass file names relative to it; absolute paths, `..` and links pointing outside it are refused. `idemcore_export_audit` returns the saved `file` name so it can be passed straight to `idemcore_verify_audit`. Relative values are resolved against the server's working directory. |
 | `IDEMCORE_TIMEOUT_MS` | `120000` | Request timeout. |
 
 ## Install

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -90,13 +90,21 @@ describe("MCP server against a local mock API", () => {
   });
 
   it("idemcore_verify_audit checks an exported bundle file", async () => {
-    const off = await connect({ baseUrl: "http://127.0.0.1:9", keysUrl: undefined, trustedKeysFile: writeKeys(V.keys) });
-    const p = join(mkdtempSync(join(tmpdir(), "ica-")), "bundle.json");
+    const dir = mkdtempSync(join(tmpdir(), "ica-"));
+    const off = await connect({ baseUrl: "http://127.0.0.1:9", keysUrl: undefined, trustedKeysFile: writeKeys(V.keys), auditDir: dir });
+    const p = join(dir, "bundle.json");
     writeFileSync(p, JSON.stringify(V.audit));
-    expect((await call(off.client, "idemcore_verify_audit", { path: p })).json.verdict).toBe("VERIFIED");
+    expect((await call(off.client, "idemcore_verify_audit", { path: "bundle.json" })).json.verdict).toBe("VERIFIED");
     const t = structuredClone(V.audit); t.events[0].actor = "someone-else"; writeFileSync(p, JSON.stringify(t));
-    const bad = await call(off.client, "idemcore_verify_audit", { path: p });
+    const bad = await call(off.client, "idemcore_verify_audit", { path: "bundle.json" });
     expect(bad.json.verdict).toBe("FAILED");
+  });
+
+  it("idemcore_export_audit output can be verified by file name", async () => {
+    const x = await connect({ baseUrl: mock.url, trustedKeysFile: undefined });
+    const { json } = await call(x.client, "idemcore_export_audit", { from: "2026-10-31", to: "2026-11-01" });
+    expect(typeof json.file).toBe("string");
+    expect((await call(x.client, "idemcore_verify_audit", { path: json.file })).json.verdict).toBe("VERIFIED");
   });
 
   it("a tampered receipt from the API is reported as FAILED", async () => {
@@ -113,6 +121,70 @@ describe("MCP server against a local mock API", () => {
     expect(r.isError).toBe(true); expect(text).toMatch(/401/); expect(text).not.toContain(API_KEY);
     const y = await connect({ baseUrl: mock.url, apiKey: undefined });
     expect((await call(y.client, "idemcore_chat", { prompt: "hi" })).text).toMatch(/IDEMCORE_API_KEY is not set/);
+  });
+});
+
+describe("file path inputs stay inside IDEMCORE_AUDIT_DIR", () => {
+  const SECRET = "TOP-SECRET-CONTENT-7f3a";
+  let root: string, dir: string, c: Client;
+  const expectGeneric = (r: { r: any; text: string }) => {
+    expect(r.r.isError).toBe(true);
+    expect(r.text).not.toContain(SECRET);
+    expect(r.text).not.toMatch(/ENOENT|EACCES|ELOOP|no such file|errno|line \d|position|passwd|outside|\/etc\//i);
+  };
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "icp-"));
+    dir = join(root, "audit"); mkdirSync(dir);
+    writeFileSync(join(root, "outside.json"), JSON.stringify(V.audit));
+    writeFileSync(join(root, "outside.txt"), `${SECRET}\nline two\n`);
+    symlinkSync(join(root, "outside.json"), join(dir, "escape.json"));
+    symlinkSync(root, join(dir, "escape-dir"));
+    writeFileSync(join(dir, "notjson.json"), `${SECRET} {{{ not json`);
+    writeFileSync(join(dir, "bundle.json"), JSON.stringify(V.audit));
+    writeFileSync(join(dir, "good.log"), V.log_text);
+    writeFileSync(join(dir, "garbage.log"), `${SECRET}\nmore\nlines\n`);
+    c = (await connect({ baseUrl: "http://127.0.0.1:9", keysUrl: undefined, trustedKeysFile: writeKeys(V.keys), auditDir: dir })).client;
+  });
+
+  it("verify_audit rejects ../../etc/passwd", async () => {
+    expectGeneric(await call(c, "idemcore_verify_audit", { path: "../../etc/passwd" }));
+    expectGeneric(await call(c, "idemcore_verify_audit", { path: "../outside.json" }));
+  });
+  it("verify_audit rejects an absolute path", async () => {
+    expectGeneric(await call(c, "idemcore_verify_audit", { path: "/etc/passwd" }));
+    expectGeneric(await call(c, "idemcore_verify_audit", { path: join(dir, "bundle.json") }));
+  });
+  it("verify_audit rejects a symlink that escapes the dir", async () => {
+    expectGeneric(await call(c, "idemcore_verify_audit", { path: "escape.json" }));
+    expectGeneric(await call(c, "idemcore_verify_audit", { path: "escape-dir/outside.json" }));
+  });
+  it("verify_audit gives a generic error for a non-JSON file inside the dir", async () => {
+    const r = await call(c, "idemcore_verify_audit", { path: "notjson.json" });
+    expectGeneric(r);
+    expect(r.json.error).toBe("audit bundle is not valid JSON");
+  });
+  it("verify_audit gives the same error for missing and forbidden files", async () => {
+    const a = await call(c, "idemcore_verify_audit", { path: "does-not-exist.json" });
+    const b = await call(c, "idemcore_verify_audit", { path: "../../etc/passwd" });
+    expect(a.text).toBe(b.text);
+  });
+  it("verify_audit still verifies a valid bundle inside the dir", async () => {
+    expect((await call(c, "idemcore_verify_audit", { path: "bundle.json" })).json.verdict).toBe("VERIFIED");
+  });
+  it("verify_receipt log_path rejects traversal, absolute paths and symlink escapes", async () => {
+    for (const p of ["../../etc/passwd", "/etc/passwd", "../outside.txt", "escape-dir/outside.txt", "missing.log"])
+      expectGeneric(await call(c, "idemcore_verify_receipt", { receipt: V.receipts.full, log_path: p }));
+  });
+  it("verify_receipt log_path gives a generic L2 error for a non-log file", async () => {
+    const r = await call(c, "idemcore_verify_receipt", { receipt: V.receipts.full, log_path: "garbage.log" });
+    expect(r.json.verdict).toBe("FAILED");
+    expect(r.text).not.toContain(SECRET);
+    expect(r.text).not.toMatch(/line \d|positions/);
+  });
+  it("verify_receipt log_path still verifies a valid log inside the dir", async () => {
+    const r = await call(c, "idemcore_verify_receipt", { receipt: V.receipts.full_text, log_path: "good.log" });
+    expect(r.json.verdict).toBe("VERIFIED");
+    expect(r.json.checks.map((x: any) => x.level)).toEqual(["L1", "L2"]);
   });
 });
 

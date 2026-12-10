@@ -1,4 +1,4 @@
-import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -10,6 +10,7 @@ import { verifyDisclosure, verifyL1, verifyL2, type Receipt, type Result } from 
 import { verifyEventChain, verifyRoot, type AuditEvent } from "./audit.js";
 
 import { VERSION } from "./version.js";
+import { FileAccessError, readInside } from "./safe-path.js";
 
 export { VERSION };
 
@@ -43,14 +44,23 @@ export interface VerifyInput {
   output_text?: string; salt_b64u?: string; extra_keys?: unknown;
 }
 
-export async function verifyAll(input: VerifyInput, keyStore: KeyStore) {
+/** Replace detail in an L2 result computed from a file so it reveals nothing about the file beyond pass/fail. */
+function genericL2(r: Result): Result {
+  const errors = r.errors.map((e) => e === "chain_digest mismatch" ? e : e.startsWith("log parse error") ? "log file is not a valid public token log" : "log position count does not match the receipt");
+  const { positions: _p, ...rest } = r as Result & { positions?: unknown };
+  return { ...rest, errors } as Result;
+}
+
+export async function verifyAll(input: VerifyInput, keyStore: KeyStore, auditDir?: string) {
   const receipt = parseReceipt(input.receipt);
   const { keys, warnings } = await keyStore.get();
   let all: TrustedKey[] = keys;
   if (input.extra_keys !== undefined) all = [...keys, ...await importKeySet(input.extra_keys, "caller-supplied")];
   const checks: Result[] = [await verifyL1(receipt, all)];
-  const logText = input.log_text ?? (input.log_path ? readFileSync(input.log_path, "utf8") : undefined);
-  if (logText !== undefined) checks.push(await verifyL2(receipt, logText));
+  const fromFile = input.log_text === undefined && input.log_path !== undefined;
+  if (fromFile && auditDir === undefined) throw new FileAccessError();
+  const logText = fromFile ? readInside(auditDir!, input.log_path!) : input.log_text;
+  if (logText !== undefined) { const l2 = await verifyL2(receipt, logText); checks.push(fromFile ? genericL2(l2) : l2); }
   if (input.messages !== undefined || input.output_ids !== undefined || input.output_text !== undefined) {
     checks.push(await verifyDisclosure(receipt, {
       messages: input.messages, outputIds: input.output_ids, outputText: input.output_text,
@@ -73,6 +83,7 @@ export function createServer(cfg: Config): McpServer {
   const api = new IdemcoreApi(cfg);
   const keyStore = new KeyStore(cfg);
   const server = new McpServer({ name: "idemcore", version: VERSION });
+  const auditDir = cfg.auditDir ?? cfg.exportDir;
 
   server.registerTool("idemcore_chat", {
     title: "Chat with a signed receipt",
@@ -128,7 +139,7 @@ export function createServer(cfg: Config): McpServer {
     inputSchema: {
       receipt: z.union([z.string(), z.record(z.string(), z.any())]).describe("Receipt JSON (object, JSON string, base64url JSON, or an embed envelope {receipt, ...})."),
       log_text: z.string().optional().describe("Per-token log text for L2."),
-      log_path: z.string().optional().describe("Path to a per-token log file for L2."),
+      log_path: z.string().optional().describe("File name of a per-token log for L2, relative to IDEMCORE_AUDIT_DIR."),
       messages: z.array(message).optional().describe("Disclosed prompt messages to check against prompt_hash."),
       output_ids: z.array(z.number().int().nonnegative()).optional().describe("Disclosed output token ids to check against output_token_hash."),
       output_text: z.string().optional().describe("Displayed answer text to check against output_text_hash (if the receipt carries it)."),
@@ -137,7 +148,7 @@ export function createServer(cfg: Config): McpServer {
     },
   }, async (a) => {
     try {
-      const r = await verifyAll(a as VerifyInput, keyStore);
+      const r = await verifyAll(a as VerifyInput, keyStore, auditDir);
       return out(`Receipt ${String(r.receipt_id)}: ${r.verdict}`, r, r.verdict === "FAILED");
     } catch (e) { return fail(e); }
   });
@@ -181,18 +192,21 @@ export function createServer(cfg: Config): McpServer {
         saved = join(dir, saved.split("/").pop()!);
         writeFileSync(saved, JSON.stringify(data, null, 1));
       }
-      return out(`Audit export ${a.from} → ${a.to}: ${check.verdict}`, { saved_to: saved, ...check });
+      return out(`Audit export ${a.from} → ${a.to}: ${check.verdict}`, { saved_to: saved, file: saved?.split(/[\\/]/).pop(), ...check });
     } catch (e) { return fail(e); }
   });
 
   server.registerTool("idemcore_verify_audit", {
     title: "Verify an audit bundle offline",
     description: "Check an exported audit bundle (JSON file with `events`, `roots` and optional `receipts`) offline: event hash chain, signed Merkle roots and every receipt signature.",
-    inputSchema: { path: z.string().describe("Path to the exported bundle JSON.") },
+    inputSchema: { path: z.string().describe("File name of the exported bundle JSON, relative to IDEMCORE_AUDIT_DIR (default: IDEMCORE_EXPORT_DIR).") },
   }, async (a) => {
     try {
-      const check = await checkBundle(JSON.parse(readFileSync(a.path, "utf8")), keyStore);
-      return out(`Audit bundle ${a.path}: ${check.verdict}`, check, check.verdict === "FAILED");
+      const text = readInside(auditDir, a.path);
+      let data: unknown;
+      try { data = JSON.parse(text); } catch { throw new FileAccessError("audit bundle is not valid JSON"); }
+      const check = await checkBundle(data, keyStore);
+      return out(`Audit bundle: ${check.verdict}`, check, check.verdict === "FAILED");
     } catch (e) { return fail(e); }
   });
 

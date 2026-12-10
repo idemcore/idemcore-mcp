@@ -9,6 +9,7 @@ export interface Config {
   trustedKeysFile?: string;  // local JWK / JWKS file, preferred for offline use
   defaultKeys?: boolean;     // bundled Idemcore production keys (default: on)
   exportDir: string;
+  auditDir?: string;         // the only directory file-path tool inputs are read from (default: exportDir)
   timeoutMs: number;
   fetchImpl: typeof fetch;
 }
@@ -22,6 +23,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Config {
     trustedKeysFile: env.IDEMCORE_TRUSTED_KEYS || undefined,
     defaultKeys: env.IDEMCORE_DEFAULT_KEYS !== "off",
     exportDir: env.IDEMCORE_EXPORT_DIR || "./idemcore-exports",
+    auditDir: env.IDEMCORE_AUDIT_DIR || env.IDEMCORE_EXPORT_DIR || "./idemcore-exports",
     timeoutMs: Number(env.IDEMCORE_TIMEOUT_MS || 120000),
     fetchImpl: fetch,
   };
