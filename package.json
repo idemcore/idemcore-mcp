@@ -1,6 +1,6 @@
 {
   "name": "@idemcore/mcp",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "mcpName": "net.idemcore/mcp",
   "description": "MCP server for Idemcore: chat with signed receipts and verify them offline.",
   "author": "Don Wick <don.wick@idemcore.net>",
