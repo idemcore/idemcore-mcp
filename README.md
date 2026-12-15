@@ -5,7 +5,7 @@ Give any MCP-capable assistant or agent (Claude Desktop, Claude Code, Cursor, VS
 1. **Chat with a receipt.** Call an open model running on Idemcore and get back the answer together with a signed receipt that records which model, weights, inputs and settings produced it.
 2. **Verify a receipt.** Check any Idemcore receipt locally, with no network access and no account.
 
-Status: 0.1.7. Published as `@idemcore/mcp` and listed in the MCP Registry as `net.idemcore/mcp`. Verifies receipt formats r1, r2, r3, r4, r5-draft and r6-draft.
+Status: 0.1.8. Published as `@idemcore/mcp` and listed in the MCP Registry as `net.idemcore/mcp`. Verifies receipt formats r1, r2, r3, r4, r5-draft and r6-draft.
 
 Install guide: https://idemcore.net/integrations/mcp
 
