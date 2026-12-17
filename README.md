@@ -137,4 +137,4 @@ A remote (Streamable HTTP) variant for Cloudflare Workers can reuse `createServe
 
 ## License
 
-Apache-2.0. Copyright 2026 Don Wick. Contact: don.wick@idemcore.net
+Apache-2.0. Copyright 2026 Don Wick. Contact: dev@idemcore.net
