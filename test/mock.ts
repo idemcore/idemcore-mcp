@@ -39,7 +39,7 @@ export async function startMock(opts: { withTextHash?: boolean; tamper?: boolean
       const privacy = body.idemcore?.privacy ?? "full";
       const salt = privacy === "full" ? new Uint8Array(0) : crypto.getRandomValues(new Uint8Array(16));
       const fields: Record<string, unknown> = {
-        tenant_id: "tnt_test", model_id: body.model ?? "qwen2.5-7b-instruct-q4", weights_hash: "ab".repeat(32),
+        tenant_id: "tnt_test", model_id: body.model ?? "qwen3-30b-a3b-fp8", weights_hash: "ab".repeat(32),
         engine_version: "0.2.0", engine_build: "mock", privacy, prompt_hash: await promptHash(body.messages, salt),
         params_hash: await taggedHash("params", canonicalBytes({ max_tokens: body.max_tokens ?? 64 })), variant: body.idemcore?.seed ?? 0,
         decoding: "greedy", prompt_tokens: 20, output_tokens: ids.length, output_token_hash: await tokenHash(ids, salt),
