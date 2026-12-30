@@ -3,7 +3,11 @@
   "name": "net.idemcore/mcp",
   "title": "Idemcore",
   "description": "Chat with open models and get a signed receipt for every answer; verify receipts offline.",
-  "version": "0.1.8",
+  "version": "0.1.9",
+  "repository": {
+    "url": "https://github.com/idemcore/idemcore-mcp",
+    "source": "github"
+  },
   "websiteUrl": "https://idemcore.net/integrations/mcp",
   "packages": [
     {
